@@ -29,6 +29,8 @@ import { spawnChild } from "./child.ts";
 import { seedDemoGovernance, seedDemoIdentity } from "./demo-cast.ts";
 import { loanFixture } from "./control-plane/loan-fixture.ts";
 import { openEventStream } from "./control-plane/sse-reader.ts";
+import { chunk, chunkName, seal } from "../auth/seal.ts";
+import { SESSION_COOKIE, type Session } from "../auth/session.ts";
 
 const ROOT = join(import.meta.dir, "..");
 /** The development values the control plane and the web both fall back to. */
@@ -36,6 +38,15 @@ const HOOK_SECRET = "cg-hooks-dev-secret-not-for-production";
 const STORE_TOKEN = "cg-approvals-store-dev-token-not-for-production";
 const ALICE = "alice@bank.example";
 const BOOT_MS = 120_000;
+const SESSION_SECRET = "5d1c0a7be94f3826d0b1e7a95c3f4826ab90d7e15c62f8403b7ea91d5c0f2648";
+
+/** A signed-in browser's cookie header, sealed the way the app seals it. */
+async function sessionCookie(secret = SESSION_SECRET): Promise<string> {
+  const session: Session = { email: ALICE, signed_in_at: Date.now() };
+  return chunk(await seal(session, secret))
+    .map((piece, index) => `${chunkName(SESSION_COOKIE, index)}=${piece}`)
+    .join("; ");
+}
 
 interface App {
   origin: string;
@@ -82,6 +93,7 @@ async function bootApp(env: Record<string, string> = {}): Promise<App> {
             IDP_DB_PATH: join(dir, "idp.db"),
             APP_PUBLIC_HOST: `127.0.0.1:${port}`,
             GOVERNANCE_STREAM: "hooks",
+            SESSION_SECRET,
             NEXT_TELEMETRY_DISABLED: "1",
             ...env,
           },
@@ -192,7 +204,7 @@ describe("the control plane, on the app's own port", () => {
   );
 
   test("GET /events delivers the frame for a /pre decision made on the same app", async () => {
-    const stream = await openEventStream(`${app!.origin}/hooks`);
+    const stream = await openEventStream(`${app!.origin}/hooks`, undefined, await sessionCookie());
     try {
       await hook(app!, "/hooks/pre", approveLoan(95_000, "tc_app_sse"));
       await stream.untilFrames(1, 10_000);
@@ -212,6 +224,23 @@ describe("the control plane, on the app's own port", () => {
     }
   }, 60_000);
 
+  test("GET /events is refused without a session this app sealed, and is not readable cross-origin", async () => {
+    const url = `${app!.origin}/hooks/events`;
+    const forged = await sessionCookie("0".repeat(8) + SESSION_SECRET.slice(8));
+    for (const headers of [{}, { cookie: forged }, { "last-event-id": "0" }] as Record<string, string>[]) {
+      const refused = await fetch(url, { headers });
+      expect(refused.status).toBe(401);
+      expect(refused.headers.get("access-control-allow-origin")).toBeNull();
+      expect(await refused.text()).not.toContain("@bank.example");
+    }
+
+    const controller = new AbortController();
+    const allowed = await fetch(url, { headers: { cookie: await sessionCookie() }, signal: controller.signal });
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("access-control-allow-origin")).toBeNull();
+    controller.abort();
+  }, 60_000);
+
   test("a panel that closes its stream is let go", async () => {
     // Behind Next on Bun, two things had to change for this to hold (#4):
     // Bun's node:http never said the response closed (lib/runtime/
@@ -223,7 +252,8 @@ describe("the control plane, on the app's own port", () => {
       ((await (await fetch(`${app!.origin}/health`)).json()) as { control_plane: { stream_clients: number } })
         .control_plane.stream_clients;
     const baseline = await clients();
-    const streams = await Promise.all([1, 2, 3].map(() => openEventStream(`${app!.origin}/hooks`)));
+    const cookie = await sessionCookie();
+    const streams = await Promise.all([1, 2, 3].map(() => openEventStream(`${app!.origin}/hooks`, undefined, cookie)));
     expect(await clients()).toBe(baseline + 3);
     for (const stream of streams) stream.abort();
     const deadline = Date.now() + 5_000;
@@ -242,7 +272,7 @@ describe("the control plane, on the app's own port", () => {
     expect(HealthResponse.safeParse(body).success).toBe(true);
     expect(HealthResponse.shape.status.unwrap().options).toEqual(["healthy", "degraded", "unhealthy"]);
     // 59 rows seeded since the Elastic module: 4 subjects, 32 catalogue, 18 policy, 4 output, plus the version row.
-    expect(body).toMatchObject({ status: "healthy", service: "hooks", policy: { status: "ready", revision: 59 } });
+    expect(body).toMatchObject({ status: "healthy", service: "hooks", policy: { status: "ready", revision: 63 } });
   }, 60_000);
 
   test("the app's own /health keeps DESIGN.md's ok|degraded, which Arcade's enum does not have", async () => {
@@ -277,7 +307,7 @@ describe("the control plane, on the app's own port", () => {
     expect(body).toMatchObject({
       service: "web",
       panel_stream: "live",
-      policy: { status: "ready", revision: 59 },
+      policy: { status: "ready", revision: 63 },
       fixture_drift: null,
       // Six over the deal book and the same six over the index (elastic/README.md).
       injection_detection: { state: "armed", patterns: 12 },
@@ -293,7 +323,7 @@ describe("the control plane, on the app's own port", () => {
     expect(await response.json()).toMatchObject({
       reachable: true,
       status: "healthy",
-      policy: { status: "ready", revision: 59, error: null },
+      policy: { status: "ready", revision: 63, error: null },
       fixture_drift: null,
     });
   }, 60_000);

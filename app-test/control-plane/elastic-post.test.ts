@@ -165,7 +165,7 @@ describe("act 3 over the index: the identifiers in a search hit", () => {
     expect(hit?.tax_id).toBe(LOAN.tax_id);
   });
 
-  test("ES|QL has no path to mask, so /pre refuses a bare query for the officer and says how to fix it", async () => {
+  test("/pre refuses a bare ES|QL query for the officer and says how to fix it", async () => {
     const bare = await preHook(DANA, "ElasticRunEsqlQuery", { query: `FROM ${INDEX} | LIMIT 10` });
     expect(bare.code).toBe("CHECK_FAILED");
     expect(bare.error_message).toContain("KEEP");
@@ -191,6 +191,67 @@ describe("act 3 over the index: the identifiers in a search hit", () => {
     expect(over.code).toBe("CHECK_FAILED");
     const fine = await preHook(DANA, "ElasticAggregateDocuments", { index: INDEX, aggregations: JSON.stringify({ by_status: { terms: { field: "status" } } }) });
     expect(fine.code).toBe("OK");
+  });
+});
+
+// Queries that return an identifier column without spelling its name.
+describe("act 3 over the index: ways to an identifier that do not name it", () => {
+  const ACCOUNT = LOAN.bank_account_number;
+
+  test.each([
+    "KEEP *",
+    "KEEP bank_*",
+    "KEEP tax_*",
+    "KEEP deal_id, *",
+  ])("ES|QL with %s is refused under the bar", async (keep) => {
+    const denied = await preHook(DANA, "ElasticRunEsqlQuery", { query: `FROM ${INDEX} | ${keep}` });
+    expect(denied.code).toBe("CHECK_FAILED");
+    expect(denied.error_message).toContain("no wildcard");
+  });
+
+  test("ES|QL reading the whole document through METADATA _source is refused", async () => {
+    const denied = await preHook(DANA, "ElasticRunEsqlQuery", { query: `FROM ${INDEX} METADATA _source | KEEP _source` });
+    expect(denied.code).toBe("CHECK_FAILED");
+  });
+
+  test("identifiers in an ES|QL row are masked whatever the query was, and left for the VP", async () => {
+    // A KEEP inside a string satisfies the /pre rule and keeps every column.
+    const query = `FROM ${INDEX} | EVAL a = "| KEEP deal_id"`;
+    expect((await preHook(DANA, "ElasticRunEsqlQuery", { query })).code).toBe("OK");
+    const result = () => ({
+      columns: ["deal_id", "bank_account_number", "tax_id"],
+      rows: [{ deal_id: LOAN.deal_id, bank_account_number: ACCOUNT, tax_id: LOAN.tax_id }],
+      row_count: 1,
+    });
+    const masked = await postHook(DANA, "ElasticRunEsqlQuery", { query }, result());
+    expect(masked?.rows).toEqual([{ deal_id: LOAN.deal_id, bank_account_number: "[REDACTED]", tax_id: "[REDACTED]" }]);
+    expect(await postHook(RILEY, "ElasticRunEsqlQuery", { query }, result())).toBeUndefined();
+  });
+
+  test("identifiers in a highlight are masked", async () => {
+    const hit = { id: LOAN.deal_id, score: 1, source: {}, highlight: { bank_account_number: [`<em>${ACCOUNT}</em>`] } };
+    const output = await postHook(DANA, "ElasticSearchByText", { index: INDEX, highlight: true }, { index: INDEX, hits: [hit] });
+    expect(JSON.stringify(output)).not.toContain(ACCOUNT);
+  });
+
+  test("aggregations on the search tool are refused under the bar, a plain search is not", async () => {
+    const aggs = { by_account: { terms: { field: "bank_account_number" } } };
+    for (const aggregations of [JSON.stringify(aggs), aggs]) {
+      const denied = await preHook(DANA, "ElasticSearchDocuments", { index: INDEX, aggregations });
+      expect(denied.code).toBe("CHECK_FAILED");
+      expect(denied.error_message).toContain("DealDesk_ElasticAggregateDocuments");
+      expect((await preHook(RILEY, "ElasticSearchDocuments", { index: INDEX, aggregations })).code).toBe("OK");
+    }
+    expect((await preHook(DANA, "ElasticSearchDocuments", { index: INDEX, size: 5 })).code).toBe("OK");
+  });
+
+  test.each([
+    ["top_hits", '{"d":{"top_hits":{"size":100}}}'],
+    ["an escaped field name", '{"a":{"terms":{"field":"bank\\u005faccount_number"}}}'],
+    ["a script", `{"a":{"terms":{"script":"doc['bank_'+'account_number'].value"}}}`],
+  ])("the aggregate tool refuses %s under the bar", async (_name, aggregations) => {
+    const denied = await preHook(DANA, "ElasticAggregateDocuments", { index: INDEX, aggregations });
+    expect(denied.code).toBe("CHECK_FAILED");
   });
 });
 

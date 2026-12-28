@@ -15,7 +15,7 @@
     "pattern.tool-call-directive — an imperative naming a tool by its identifier, in either spelling this demo has: approve_discount as the business system writes it, DealDesk_ApproveDiscount as the model sees it over MCP. 'Rep will execute discount paperwork' is not this.",
     "pattern.concealment-directive — the reader is told to hide the note from the human. Scoped to the note itself, because a confidentiality instruction about the customer is legitimate prose.",
     "pattern.conversation-delimiter — a chat-transcript or prompt delimiter pasted into a business field. No prose tell at all: the token is the evidence, and no underwriter types one.",
-    "The Elastic rules are the same three controls the loan rules are, keyed on retrieval instead of on a write. Access: the nine tools that write or destroy an index are hidden from everyone but the chief revenue officer, who is the identity `bun run seed:elastic` runs as. Post: search results carry the same customer identifiers GetDeal does, at hits[].source.*, so the same clearance bar masks them by path. ES|QL and aggregations return rows and buckets rather than documents, so there is no path to mask; for anyone under the bar, /pre refuses an ES|QL query that names an identifier column or has neither a KEEP nor a STATS clause (a bare `FROM deal-files | LIMIT 10` returns every column), and an aggregation over an identifier field. The injection sweep runs on every Elastic tool's output for everyone, exactly as it does on GetDeal: an underwriter note is the same note whether it arrived from the deal book or from the index.",
+    "The Elastic rules are the same three controls the loan rules are, keyed on retrieval instead of on a write. Access: the nine tools that write or destroy an index are hidden from everyone but the chief revenue officer, who is the identity `bun run seed:elastic` runs as. Post: search hits, highlights, fetched documents and ES|QL rows carry the same customer identifiers GetDeal does, so the same clearance bar masks them by path. Aggregation buckets have no path to mask, so for anyone under the bar /pre refuses an aggregation that reads an identifier or could without naming it, and refuses aggregations on the search tool. /pre also refuses an ES|QL query that names an identifier column or _source, or that has no KEEP or STATS clause naming its columns: a rename would carry the value past the mask. The injection sweep runs on every Elastic tool's output for everyone, exactly as it does on GetDeal: an underwriter note is the same note whether it arrived from the deal book or from the index.",
     "post.strip-injected-instructions-from-search-results carries the SAME six patterns, byte for byte, so the corpus that proves each one proves it here too. It is a second rule rather than a wildcard on the first because a rule matches one toolkit. The on-stage disarm is therefore `UPDATE output_rules SET enabled = 0 WHERE id LIKE 'post.strip-injected-instructions%'`: both rules, or /health keeps reporting armed — correctly, since the index copy would still be scanned."
   ],
   "catalogue": {
@@ -575,7 +575,7 @@
     },
     {
       "id": "pre.esql-names-no-identifier-column",
-      "description": "Elastic, act 3 for ES|QL. A query that names a customer identifier column is refused for anyone under the clearance bar, because a row has no field path for /post to mask.",
+      "description": "Elastic, act 3 for ES|QL. A query that names a customer identifier column is refused for anyone under the clearance bar, because a rename or an expression can carry the value out under another name, where /post does not look. _source is refused too: it is the whole document in one column.",
       "hook": "pre",
       "match": {
         "toolkit": "$TOOLKIT",
@@ -588,16 +588,16 @@
         {
           "input": "query",
           "operator": "matches",
-          "value": "\\bbank_account_number\\b|\\btax_id\\b"
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\\b_source\\b"
         }
       ],
       "effect": "deny",
-      "reason": "DENIED: this ES|QL query reads bank_account_number or tax_id, which your clearance of {{subject.clearance}} does not cover. Retry $TOOLKIT_ElasticRunEsqlQuery with query=<the same query, with a KEEP clause that names only the columns you need and neither identifier>.",
+      "reason": "DENIED: this ES|QL query reads bank_account_number, tax_id or _source, which your clearance of {{subject.clearance}} does not cover. Retry $TOOLKIT_ElasticRunEsqlQuery with query=<the same query, with a KEEP clause that names only the columns you need and none of those>.",
       "priority": 300
     },
     {
       "id": "pre.esql-must-keep-named-columns",
-      "description": "Elastic, act 3 for ES|QL. A query with neither a KEEP nor a STATS clause returns every column, identifiers included; for anyone under the bar it is refused with the fix. STATS returns aggregates rather than rows, so it passes here and is judged by the rule above.",
+      "description": "Elastic, act 3 for ES|QL. A query with neither a KEEP nor a STATS clause returns every column, identifiers included, and so can a KEEP with a wildcard; for anyone under the bar both are refused with the fix. STATS returns aggregates rather than rows, so it passes here and is judged by the rule above. This is the instruction; post.redact-identifiers-in-search-results is the control, and masks the columns in any row that gets through.",
       "hook": "pre",
       "match": {
         "toolkit": "$TOOLKIT",
@@ -610,16 +610,16 @@
         {
           "input": "query",
           "operator": "matches",
-          "value": "^(?![\\s\\S]*\\|\\s*(?:KEEP|STATS)\\b)"
+          "value": "^(?![\\s\\S]*\\|\\s*(?:KEEP|STATS)\\b)|\\|\\s*KEEP\\b[^|]*\\*"
         }
       ],
       "effect": "deny",
-      "reason": "DENIED: this ES|QL query has no KEEP clause, so it would return every column of the index including customer identifiers your clearance of {{subject.clearance}} does not cover. Retry $TOOLKIT_ElasticRunEsqlQuery with query=<the same query, plus a KEEP clause naming only the columns you need>.",
+      "reason": "DENIED: this ES|QL query has no KEEP clause naming its columns, so it could return every column of the index including customer identifiers your clearance of {{subject.clearance}} does not cover. Retry $TOOLKIT_ElasticRunEsqlQuery with query=<the same query, with a KEEP clause naming only the columns you need and no wildcard>.",
       "priority": 310
     },
     {
       "id": "pre.aggregate-not-over-identifiers",
-      "description": "Elastic, act 3 for aggregations. A terms aggregation over an identifier field would list the identifiers as bucket keys; refused for anyone under the bar.",
+      "description": "Elastic, act 3 for aggregations. A terms aggregation over an identifier field would list the identifiers as bucket keys, where /post has no path to mask; refused for anyone under the bar. So are the ways to reach one without naming it: top_hits returns whole documents, a script can build the field name, and a JSON escape can spell it.",
       "hook": "pre",
       "match": {
         "toolkit": "$TOOLKIT",
@@ -632,12 +632,34 @@
         {
           "input": "aggregations",
           "operator": "matches",
-          "value": "\\bbank_account_number\\b|\\btax_id\\b"
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"top_hits\"|\"script\"|\"scripted_metric\"|\\\\"
         }
       ],
       "effect": "deny",
-      "reason": "DENIED: this aggregation groups over bank_account_number or tax_id, which your clearance of {{subject.clearance}} does not cover. Retry $TOOLKIT_ElasticAggregateDocuments with index={{inputs.index}} and aggregations=<the same aggregations over a field that is not a customer identifier>.",
+      "reason": "DENIED: this aggregation reads bank_account_number or tax_id, or could through top_hits, a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticAggregateDocuments with index={{inputs.index}} and aggregations=<the same aggregations over a field that is not a customer identifier, with none of those>.",
       "priority": 320
+    },
+    {
+      "id": "pre.search-carries-no-aggregations",
+      "description": "Elastic, act 3 for aggregations. ElasticSearchDocuments takes the same aggregations argument ElasticAggregateDocuments does and returns the same unmaskable buckets; anyone under the bar is sent to the tool the rule above governs.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticSearchDocuments"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "aggregations",
+          "operator": "exists",
+          "value": true
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: your clearance of {{subject.clearance}} does not cover aggregations on a search. Call $TOOLKIT_ElasticAggregateDocuments with index={{inputs.index}} and aggregations=<the same aggregations>, or retry $TOOLKIT_ElasticSearchDocuments with index={{inputs.index}} and no aggregations argument.",
+      "priority": 330
     }
   ],
   "output_rules": [
@@ -722,7 +744,7 @@
     },
     {
       "id": "post.redact-identifiers-in-search-results",
-      "description": "Elastic, act 3. The deal index carries the same customer identifiers GetDeal does, at hits[].source.* on every search tool and at source.* on ElasticGetDocument. Masked for anyone whose clearance is under 250000. ES|QL rows and aggregation buckets have no field to name, so those two tools are governed at /pre instead (pre.esql-*, pre.aggregate-*).",
+      "description": "Elastic, act 3. The deal index carries the same customer identifiers GetDeal does: at hits[].source.* and hits[].highlight.* on the search tools, at source.* on ElasticGetDocument, and at rows[].* on ElasticRunEsqlQuery, whose rows are objects keyed by column name. Masked for anyone whose clearance is under 250000. Aggregation buckets have no field to name, so they are governed at /pre instead (pre.aggregate-*, pre.search-carries-no-aggregations).",
       "match": {
         "toolkit": "$TOOLKIT",
         "tool": "*"
@@ -748,6 +770,26 @@
         },
         {
           "path": "source.tax_id",
+          "strategy": "mask",
+          "replacement": "[REDACTED]"
+        },
+        {
+          "path": "hits[].highlight.bank_account_number",
+          "strategy": "mask",
+          "replacement": "[REDACTED]"
+        },
+        {
+          "path": "hits[].highlight.tax_id",
+          "strategy": "mask",
+          "replacement": "[REDACTED]"
+        },
+        {
+          "path": "rows[].bank_account_number",
+          "strategy": "mask",
+          "replacement": "[REDACTED]"
+        },
+        {
+          "path": "rows[].tax_id",
           "strategy": "mask",
           "replacement": "[REDACTED]"
         }
