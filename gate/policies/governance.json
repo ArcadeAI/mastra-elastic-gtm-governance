@@ -876,6 +876,50 @@
       "effect": "deny",
       "reason": "DENIED: this query uses bank_account_number or tax_id, or could through a query over every field, a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticCountDocuments with index={{inputs.index}} and query=<term, match or range clauses on other named fields>.",
       "priority": 347
+    },
+    {
+      "id": "pre.fields-not-chosen.ElasticSearchByText",
+      "description": "Elastic, act 3 for the fields a search runs over. With fields naming an identifier, or a wildcard that covers one, the number of hits says whether a guess at the whole value is right, and /post has no field to mask. A list has no text for a pattern to read, so anyone under the bar leaves fields out and the tool searches the text fields, which no identifier is.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticSearchByText"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "fields",
+          "operator": "exists",
+          "value": true
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: your clearance of {{subject.clearance}} does not cover choosing the fields a search runs over. Retry $TOOLKIT_ElasticSearchByText with index={{inputs.index}} and no fields argument; it searches every text field.",
+      "priority": 348
+    },
+    {
+      "id": "pre.fields-not-chosen.ElasticHybridSearch",
+      "description": "Elastic, act 3 for the fields a search runs over. With text_fields naming an identifier, or a wildcard that covers one, the number of hits says whether a guess at the whole value is right, and /post has no field to mask. A list has no text for a pattern to read, so anyone under the bar leaves text_fields out and the tool searches the text fields, which no identifier is.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticHybridSearch"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "text_fields",
+          "operator": "exists",
+          "value": true
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: your clearance of {{subject.clearance}} does not cover choosing the fields a search runs over. Retry $TOOLKIT_ElasticHybridSearch with index={{inputs.index}}, query_text={{inputs.query_text}}, semantic_field={{inputs.semantic_field}} and no text_fields argument; it searches every text field.",
+      "priority": 349
     }
   ],
   "output_rules": [
