@@ -575,7 +575,7 @@
     },
     {
       "id": "pre.esql-names-no-identifier-column",
-      "description": "Elastic, act 3 for ES|QL. A query that names a customer identifier column is refused for anyone under the clearance bar, because a rename or an expression can carry the value out under another name, where /post does not look. _source is refused too: it is the whole document in one column.",
+      "description": "Elastic, act 3 for ES|QL. A query that names a customer identifier column is refused for anyone under the clearance bar, because a rename or an expression can carry the value out under another name, where /post does not look. _source is refused too: it is the whole document in one column. So are QSTR and KQL, which can match on every column without naming one.",
       "hook": "pre",
       "match": {
         "toolkit": "$TOOLKIT",
@@ -588,11 +588,11 @@
         {
           "input": "query",
           "operator": "matches",
-          "value": "\\bbank_account_number\\b|\\btax_id\\b|\\b_source\\b"
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\\b_source\\b|\\b[Qq][Ss][Tt][Rr]\\b|\\b[Kk][Qq][Ll]\\b"
         }
       ],
       "effect": "deny",
-      "reason": "DENIED: this ES|QL query reads bank_account_number, tax_id or _source, which your clearance of {{subject.clearance}} does not cover. Retry $TOOLKIT_ElasticRunEsqlQuery with query=<the same query, with a KEEP clause that names only the columns you need and none of those>.",
+      "reason": "DENIED: this ES|QL query reads bank_account_number, tax_id or _source, or searches every column through QSTR or KQL, which your clearance of {{subject.clearance}} does not cover. Retry $TOOLKIT_ElasticRunEsqlQuery with query=<the same query, with a KEEP clause that names only the columns you need and none of those, filtering with WHERE on a named column>.",
       "priority": 300
     },
     {
@@ -619,7 +619,7 @@
     },
     {
       "id": "pre.aggregate-not-over-identifiers",
-      "description": "Elastic, act 3 for aggregations. A terms aggregation over an identifier field would list the identifiers as bucket keys, where /post has no path to mask; refused for anyone under the bar. So are the ways to reach one without naming it: top_hits returns whole documents, a script can build the field name, and a JSON escape can spell it.",
+      "description": "Elastic, act 3 for aggregations. A terms aggregation over an identifier field would list the identifiers as bucket keys, where /post has no path to mask; refused for anyone under the bar. So are the ways to reach one without naming it: top_hits returns whole documents, a script can build the field name, a JSON escape can spell it, and a filter that searches every field counts matches in it.",
       "hook": "pre",
       "match": {
         "toolkit": "$TOOLKIT",
@@ -632,11 +632,11 @@
         {
           "input": "aggregations",
           "operator": "matches",
-          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"top_hits\"|\"script\"|\"scripted_metric\"|\\\\"
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"top_hits\"|\"script\"|\"scripted_metric\"|\"(?:query_string|simple_query_string|multi_match|more_like_this|kql|wrapper|percolate|script|script_score|minimum_should_match_script)\"\\s*:|\\\\"
         }
       ],
       "effect": "deny",
-      "reason": "DENIED: this aggregation reads bank_account_number or tax_id, or could through top_hits, a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticAggregateDocuments with index={{inputs.index}} and aggregations=<the same aggregations over a field that is not a customer identifier, with none of those>.",
+      "reason": "DENIED: this aggregation reads bank_account_number or tax_id, or could through top_hits, a script, a query over every field or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticAggregateDocuments with index={{inputs.index}} and aggregations=<the same aggregations over a field that is not a customer identifier, with none of those>.",
       "priority": 320
     },
     {
@@ -660,6 +660,222 @@
       "effect": "deny",
       "reason": "DENIED: your clearance of {{subject.clearance}} does not cover aggregations on a search. Call $TOOLKIT_ElasticAggregateDocuments with index={{inputs.index}} and aggregations=<the same aggregations>, or retry $TOOLKIT_ElasticSearchDocuments with index={{inputs.index}} and no aggregations argument.",
       "priority": 330
+    },
+    {
+      "id": "pre.query-not-over-identifiers.ElasticSearchByText",
+      "description": "Elastic, act 3 for filters. The number of matches says whether a guess at a masked value is right, one digit at a time, and /post has no field to mask; so filter_query on ElasticSearchByText may not name an identifier for anyone under the bar, nor reach one without naming it: a query over every field, a script, an encoded query or a JSON escape.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticSearchByText"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "filter_query",
+          "operator": "exists",
+          "value": true
+        },
+        {
+          "input": "filter_query",
+          "operator": "matches",
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"(?:query_string|simple_query_string|multi_match|more_like_this|kql|wrapper|percolate|script|script_score|minimum_should_match_script)\"\\s*:|\\\\"
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: this filter_query uses bank_account_number or tax_id, or could through a query over every field, a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticSearchByText with index={{inputs.index}} and filter_query=<term, match or range clauses on other named fields>.",
+      "priority": 340
+    },
+    {
+      "id": "pre.query-not-over-identifiers.ElasticSemanticSearch",
+      "description": "Elastic, act 3 for filters. The number of matches says whether a guess at a masked value is right, one digit at a time, and /post has no field to mask; so filter_query on ElasticSemanticSearch may not name an identifier for anyone under the bar, nor reach one without naming it: a query over every field, a script, an encoded query or a JSON escape.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticSemanticSearch"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "filter_query",
+          "operator": "exists",
+          "value": true
+        },
+        {
+          "input": "filter_query",
+          "operator": "matches",
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"(?:query_string|simple_query_string|multi_match|more_like_this|kql|wrapper|percolate|script|script_score|minimum_should_match_script)\"\\s*:|\\\\"
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: this filter_query uses bank_account_number or tax_id, or could through a query over every field, a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticSemanticSearch with index={{inputs.index}}, field={{inputs.field}}, query_text={{inputs.query_text}} and filter_query=<term, match or range clauses on other named fields>.",
+      "priority": 341
+    },
+    {
+      "id": "pre.query-not-over-identifiers.ElasticVectorSearch",
+      "description": "Elastic, act 3 for filters. The number of matches says whether a guess at a masked value is right, one digit at a time, and /post has no field to mask; so filter_query on ElasticVectorSearch may not name an identifier for anyone under the bar, nor reach one without naming it: a query over every field, a script, an encoded query or a JSON escape.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticVectorSearch"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "filter_query",
+          "operator": "exists",
+          "value": true
+        },
+        {
+          "input": "filter_query",
+          "operator": "matches",
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"(?:query_string|simple_query_string|multi_match|more_like_this|kql|wrapper|percolate|script|script_score|minimum_should_match_script)\"\\s*:|\\\\"
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: this filter_query uses bank_account_number or tax_id, or could through a query over every field, a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticVectorSearch with index={{inputs.index}}, field={{inputs.field}} and filter_query=<term, match or range clauses on other named fields>.",
+      "priority": 342
+    },
+    {
+      "id": "pre.query-not-over-identifiers.ElasticHybridSearch",
+      "description": "Elastic, act 3 for filters. The number of matches says whether a guess at a masked value is right, one digit at a time, and /post has no field to mask; so filter_query on ElasticHybridSearch may not name an identifier for anyone under the bar, nor reach one without naming it: a query over every field, a script, an encoded query or a JSON escape.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticHybridSearch"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "filter_query",
+          "operator": "exists",
+          "value": true
+        },
+        {
+          "input": "filter_query",
+          "operator": "matches",
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"(?:query_string|simple_query_string|multi_match|more_like_this|kql|wrapper|percolate|script|script_score|minimum_should_match_script)\"\\s*:|\\\\"
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: this filter_query uses bank_account_number or tax_id, or could through a query over every field, a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticHybridSearch with index={{inputs.index}}, query_text={{inputs.query_text}}, semantic_field={{inputs.semantic_field}} and filter_query=<term, match or range clauses on other named fields>.",
+      "priority": 343
+    },
+    {
+      "id": "pre.query-not-over-identifiers.ElasticSearchDocuments",
+      "description": "Elastic, act 3 for filters. The number of matches says whether a guess at a masked value is right, one digit at a time, and /post has no field to mask; so query on ElasticSearchDocuments may not name an identifier for anyone under the bar, nor reach one without naming it: a query over every field, a script, an encoded query or a JSON escape.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticSearchDocuments"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "query",
+          "operator": "exists",
+          "value": true
+        },
+        {
+          "input": "query",
+          "operator": "matches",
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"(?:query_string|simple_query_string|multi_match|more_like_this|kql|wrapper|percolate|script|script_score|minimum_should_match_script)\"\\s*:|\\\\"
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: this query uses bank_account_number or tax_id, or could through a query over every field, a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticSearchDocuments with index={{inputs.index}} and query=<term, match or range clauses on other named fields>.",
+      "priority": 344
+    },
+    {
+      "id": "pre.sort-not-over-identifiers.ElasticSearchDocuments",
+      "description": "Elastic, act 3 for sorts. The order of the hits says how the masked values compare, and /post has no field to mask; so sort on ElasticSearchDocuments may not name an identifier for anyone under the bar, nor reach one without naming it: a script, or a JSON escape.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticSearchDocuments"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "sort",
+          "operator": "exists",
+          "value": true
+        },
+        {
+          "input": "sort",
+          "operator": "matches",
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"(?:query_string|simple_query_string|multi_match|more_like_this|kql|wrapper|percolate|script|_script|script_score|minimum_should_match_script)\"\\s*:|\\\\"
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: this sort uses bank_account_number or tax_id, or could through a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticSearchDocuments with index={{inputs.index}} and sort=<a sort on other fields>.",
+      "priority": 345
+    },
+    {
+      "id": "pre.query-not-over-identifiers.ElasticAggregateDocuments",
+      "description": "Elastic, act 3 for filters. The number of matches says whether a guess at a masked value is right, one digit at a time, and /post has no field to mask; so query on ElasticAggregateDocuments may not name an identifier for anyone under the bar, nor reach one without naming it: a query over every field, a script, an encoded query or a JSON escape.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticAggregateDocuments"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "query",
+          "operator": "exists",
+          "value": true
+        },
+        {
+          "input": "query",
+          "operator": "matches",
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"(?:query_string|simple_query_string|multi_match|more_like_this|kql|wrapper|percolate|script|script_score|minimum_should_match_script)\"\\s*:|\\\\"
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: this query uses bank_account_number or tax_id, or could through a query over every field, a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticAggregateDocuments with index={{inputs.index}}, aggregations={{inputs.aggregations}} and query=<term, match or range clauses on other named fields>.",
+      "priority": 346
+    },
+    {
+      "id": "pre.query-not-over-identifiers.ElasticCountDocuments",
+      "description": "Elastic, act 3 for filters. The number of matches says whether a guess at a masked value is right, one digit at a time, and /post has no field to mask; so query on ElasticCountDocuments may not name an identifier for anyone under the bar, nor reach one without naming it: a query over every field, a script, an encoded query or a JSON escape.",
+      "hook": "pre",
+      "match": {
+        "toolkit": "$TOOLKIT",
+        "tool": "ElasticCountDocuments"
+      },
+      "subjects": {
+        "clearance_below": 250000
+      },
+      "conditions": [
+        {
+          "input": "query",
+          "operator": "exists",
+          "value": true
+        },
+        {
+          "input": "query",
+          "operator": "matches",
+          "value": "\\bbank_account_number\\b|\\btax_id\\b|\"(?:query_string|simple_query_string|multi_match|more_like_this|kql|wrapper|percolate|script|script_score|minimum_should_match_script)\"\\s*:|\\\\"
+        }
+      ],
+      "effect": "deny",
+      "reason": "DENIED: this query uses bank_account_number or tax_id, or could through a query over every field, a script or a backslash escape, and your clearance of {{subject.clearance}} does not cover them. Retry $TOOLKIT_ElasticCountDocuments with index={{inputs.index}} and query=<term, match or range clauses on other named fields>.",
+      "priority": 347
     }
   ],
   "output_rules": [
@@ -744,7 +960,7 @@
     },
     {
       "id": "post.redact-identifiers-in-search-results",
-      "description": "Elastic, act 3. The deal index carries the same customer identifiers GetDeal does: at hits[].source.* and hits[].highlight.* on the search tools, at source.* on ElasticGetDocument, and at rows[].* on ElasticRunEsqlQuery, whose rows are objects keyed by column name. Masked for anyone whose clearance is under 250000. Aggregation buckets have no field to name, so they are governed at /pre instead (pre.aggregate-*, pre.search-carries-no-aggregations).",
+      "description": "Elastic, act 3. The deal index carries the same customer identifiers GetDeal does: at hits[].source.* and hits[].highlight.* on the search tools, at source.* on ElasticGetDocument, and at rows[].* on ElasticRunEsqlQuery, whose rows are objects keyed by column name. Masked for anyone whose clearance is under 250000. Aggregation buckets have no field to name, so they are governed at /pre instead (pre.aggregate-*, pre.search-carries-no-aggregations), as are filters and sorts (pre.query-*, pre.sort-*).",
       "match": {
         "toolkit": "$TOOLKIT",
         "tool": "*"

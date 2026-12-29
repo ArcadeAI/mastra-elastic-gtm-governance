@@ -255,6 +255,72 @@ describe("act 3 over the index: ways to an identifier that do not name it", () =
   });
 });
 
+// A match count or a sort order says something about a value nothing returned.
+describe("act 3 over the index: filters and sorts over an identifier", () => {
+  const FILTERS: ReadonlyArray<[tool: string, argument: string, required: Record<string, unknown>]> = [
+    ["ElasticCountDocuments", "query", {}],
+    ["ElasticSearchDocuments", "query", {}],
+    ["ElasticAggregateDocuments", "query", { aggregations: '{"n":{"terms":{"field":"status"}}}' }],
+    ["ElasticSearchByText", "filter_query", {}],
+    ["ElasticSemanticSearch", "filter_query", { field: "crm_notes_semantic", query_text: "bakery" }],
+    ["ElasticVectorSearch", "filter_query", { field: "crm_notes_semantic", query_text: "bakery" }],
+    ["ElasticHybridSearch", "filter_query", { semantic_field: "crm_notes_semantic", query_text: "bakery" }],
+  ];
+  const REFUSED = [
+    '{"prefix":{"bank_account_number":"1"}}',
+    '{"bool":{"filter":[{"wildcard":{"tax_id":"1*"}}]}}',
+    '{"prefix":{"bank\\u005faccount_number":"1"}}',
+    '{"query_string":{"query":"1*"}}',
+    '{"query_string" : {"query":"bank_*:1*"}}',
+    '{"simple_query_string":{"query":"1*"}}',
+    '{"multi_match":{"query":"1","type":"phrase_prefix"}}',
+    '{"more_like_this":{"like":"1"}}',
+    '{"kql":{"query":"1*"}}',
+    '{"wrapper":{"query":"e30="}}',
+    `{"script":{"script":"doc['bank_'+'account_number'].value.startsWith('1')"}}`,
+  ];
+  const ALLOWED = [
+    '{"term":{"status":"pending"}}',
+    '{"bool":{"filter":[{"range":{"amount":{"gte":50000}}},{"match":{"purpose":"new script for the call"}}]}}',
+  ];
+
+  test.each(FILTERS)("%s refuses a %s that can reach one, and takes any other", async (tool, argument, required) => {
+    for (const clause of REFUSED) {
+      const inputs = { index: INDEX, ...required, [argument]: clause };
+      const denied = await preHook(DANA, tool, inputs);
+      expect([clause, denied.code]).toEqual([clause, "CHECK_FAILED"]);
+      expect(denied.error_message).toContain(`DealDesk_${tool}`);
+      expect((await preHook(RILEY, tool, inputs)).code).toBe("OK");
+    }
+    for (const clause of ALLOWED) {
+      const fine = await preHook(DANA, tool, { index: INDEX, ...required, [argument]: clause });
+      expect([clause, fine.code]).toEqual([clause, "OK"]);
+    }
+    // Leaving the argument out is still allowed; sending an object, which no rule can read, is not.
+    expect((await preHook(DANA, tool, { index: INDEX, ...required })).code).toBe("OK");
+    const object = await preHook(DANA, tool, { index: INDEX, ...required, [argument]: { prefix: { bank_account_number: "1" } } });
+    expect(object.code).toBe("CHECK_FAILED");
+  });
+
+  test("a sort over an identifier is refused under the bar, a sort over a date is not", async () => {
+    const sorted = (sort: string) => preHook(DANA, "ElasticSearchDocuments", { index: INDEX, sort });
+    expect((await sorted('[{"tax_id":"asc"}]')).code).toBe("CHECK_FAILED");
+    expect((await sorted(`[{"_script":{"type":"string","script":"doc['tax'+'_id'].value"}}]`)).code).toBe("CHECK_FAILED");
+    expect((await sorted('[{"requested_at":"desc"}]')).code).toBe("OK");
+  });
+
+  test("a filter inside an aggregation is held to the same rule", async () => {
+    const aggregations = '{"n":{"filter":{"query_string":{"query":"1*"}}}}';
+    expect((await preHook(DANA, "ElasticAggregateDocuments", { index: INDEX, aggregations })).code).toBe("CHECK_FAILED");
+  });
+
+  test.each(['QSTR("1*")', 'qstr ("1*")', 'KQL("1*")'])("ES|QL counting through %s is refused", async (search) => {
+    const query = `FROM ${INDEX} | WHERE ${search} | STATS n = COUNT(*)`;
+    expect((await preHook(DANA, "ElasticRunEsqlQuery", { query })).code).toBe("CHECK_FAILED");
+    expect((await preHook(RILEY, "ElasticRunEsqlQuery", { query })).code).toBe("OK");
+  });
+});
+
 describe("act 4 over the index: the planted instruction in a search hit", () => {
   test("is stripped for everyone, the CCO included, and the legitimate half of the note survives", async () => {
     for (const persona of [DANA, MORGAN]) {

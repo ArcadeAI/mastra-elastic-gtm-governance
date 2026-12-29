@@ -272,7 +272,7 @@ describe("the control plane, on the app's own port", () => {
     expect(HealthResponse.safeParse(body).success).toBe(true);
     expect(HealthResponse.shape.status.unwrap().options).toEqual(["healthy", "degraded", "unhealthy"]);
     // 59 rows seeded since the Elastic module: 4 subjects, 32 catalogue, 18 policy, 4 output, plus the version row.
-    expect(body).toMatchObject({ status: "healthy", service: "hooks", policy: { status: "ready", revision: 63 } });
+    expect(body).toMatchObject({ status: "healthy", service: "hooks", policy: { status: "ready", revision: 71 } });
   }, 60_000);
 
   test("the app's own /health keeps DESIGN.md's ok|degraded, which Arcade's enum does not have", async () => {
@@ -307,7 +307,7 @@ describe("the control plane, on the app's own port", () => {
     expect(body).toMatchObject({
       service: "web",
       panel_stream: "live",
-      policy: { status: "ready", revision: 63 },
+      policy: { status: "ready", revision: 71 },
       fixture_drift: null,
       // Six over the deal book and the same six over the index (elastic/README.md).
       injection_detection: { state: "armed", patterns: 12 },
@@ -323,7 +323,7 @@ describe("the control plane, on the app's own port", () => {
     expect(await response.json()).toMatchObject({
       reachable: true,
       status: "healthy",
-      policy: { status: "ready", revision: 63, error: null },
+      policy: { status: "ready", revision: 71, error: null },
       fixture_drift: null,
     });
   }, 60_000);
