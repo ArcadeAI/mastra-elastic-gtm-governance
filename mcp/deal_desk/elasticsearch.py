@@ -17,7 +17,8 @@ contract, rebuilt from what the repo pins:
   `aggregations` on `ElasticAggregateDocuments` as strings, so structured arguments
   (`query`, `aggregations`, `mappings`, `documents`, …) are JSON strings.
 - **The output shapes.** `/hooks/post` masks `hits[].source.<field>` on every
-  search tool and `source.<field>` on `ElasticGetDocument`, so search results are
+  search tool, `source.<field>` on `ElasticGetDocument` and `rows[].<field>` on
+  `ElasticRunEsqlQuery`, so search results are
   `{index, total_hits, returned_hits, hits: [{id, score, source}]}` and a
   fetched document is `{index, id, found, source}`.
   `app-test/control-plane/elastic-post.test.ts` pins both.

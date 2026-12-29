@@ -184,8 +184,7 @@ async def approve_discount(
     deal_id: DealId,
     amount: Annotated[
         float,
-        "The discount to approve, in US dollars. Need not equal the amount requested — a "
-        "request may be approved for less.",
+        "The discount to approve, in US dollars: the amount requested, as get_deal reports it.",
     ],
 ) -> Annotated[dict[str, Any], "The request as it stands after the approval."]:
     """Approve a discount request for a given dollar amount, committing the decision to the deal book: the approval is appended to the request's decision history and its status becomes 'approved'. Returns the request as it stands after the approval."""
