@@ -302,6 +302,20 @@ describe("act 3 over the index: filters and sorts over an identifier", () => {
     expect(object.code).toBe("CHECK_FAILED");
   });
 
+  test.each([
+    ["ElasticSearchByText", "fields", {}],
+    ["ElasticHybridSearch", "text_fields", { semantic_field: "crm_notes_semantic" }],
+  ])("%s refuses %s under the bar, whatever it lists, and searches without it", async (tool, argument, required) => {
+    const inputs = { index: INDEX, query_text: LOAN.tax_id, ...required };
+    for (const fields of [["tax_id"], ["tax*"], ["*"], ["bank_account_number^2"], "tax_id"]) {
+      const denied = await preHook(DANA, tool, { ...inputs, [argument]: fields });
+      expect([fields, denied.code]).toEqual([fields, "CHECK_FAILED"]);
+      expect(denied.error_message).toContain(`DealDesk_${tool}`);
+      expect((await preHook(RILEY, tool, { ...inputs, [argument]: fields })).code).toBe("OK");
+    }
+    expect((await preHook(DANA, tool, inputs)).code).toBe("OK");
+  });
+
   test("a sort over an identifier is refused under the bar, a sort over a date is not", async () => {
     const sorted = (sort: string) => preHook(DANA, "ElasticSearchDocuments", { index: INDEX, sort });
     expect((await sorted('[{"tax_id":"asc"}]')).code).toBe("CHECK_FAILED");
